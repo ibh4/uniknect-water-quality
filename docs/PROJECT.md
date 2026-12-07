@@ -10,6 +10,7 @@
 | 本地显示 | Arduino 1.8 英寸 TFT Shield（ST7735，160×128） |
 | 云端/终端 | MQTT + 手机网页（竖屏实时曲线、浊度、COD） |
 | 网络 | 板载中国移动物联网 eSIM，APN `cmiot` |
+| 代码仓库 | https://github.com/ibh4/uniknect-water-quality |
 
 ---
 
