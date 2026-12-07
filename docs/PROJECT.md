@@ -499,13 +499,16 @@ COD(mg/L) ≈ k_cod × ( A[405] + A[425] + A[450] ) / 3
 
 ### 附件清单-代码
 
-当前代码以本地文件形式提供（仓库整理后补公开链接）：
+代码已开源到 GitHub：
 
-- `/flash/main.py`：板端主程序（光谱采集、屏幕刷新、串口 JSON 输出）；
-- `tcs3448_lcd.py`：TCS3448 驱动 + ST7735 曲线显示；
-- `pc_mqtt_bridge.py`：PC 串口 → MQTT 桥接（原型阶段）；
+- 代码仓库：https://github.com/ibh4/uniknect-water-quality
+
+- `src/main.py`：板端主程序（光谱采集、屏幕刷新、串口 JSON 输出）；
+- `src/tcs3448_test.py`：I2C 扫描与 18 通道寄存器读取自检；
+- `src/pc_mqtt_bridge.py`：PC 串口 → MQTT 桥接（原型阶段）；
 - `web/spectrum.html` + `web/mqtt.min.js`：手机竖屏网页；
-- 代码仓库：待整理上传 Gitee/GitHub，链接待补。
+- `docs/PROJECT.md`：项目完整说明（含全部实拍图）；
+- `docs/images/`：帖子中引用的 21 张图片。
 
 ### 附件清单-原理图与手册
 
