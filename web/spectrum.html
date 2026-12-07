@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>水质光谱 · TCS3448</title>
+<style>
+  :root{
+    --bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--dim:#8b949e;
+    --accent:#3fb950;--red:#f85149;--cyan:#39c5cf;--yellow:#d29922;--blue:#58a6ff;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--bg);color:var(--text);
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+       min-height:100dvh;padding-bottom:env(safe-area-inset-bottom)}
+  .wrap{max-width:480px;margin:0 auto;padding:14px 14px 28px}
+  header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  h1{font-size:17px;margin:0;font-weight:600;letter-spacing:.5px}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--dim);display:inline-block;margin-right:5px;vertical-align:middle}
+  .dot.on{background:var(--accent);box-shadow:0 0 8px var(--accent)}
+  .dot.off{background:var(--red)}
+  #status{font-size:12px;color:var(--dim)}
+
+  .cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+  .label{font-size:12px;color:var(--dim)}
+  .bigv{font-size:34px;font-weight:700;line-height:1.15;margin-top:4px;font-variant-numeric:tabular-nums}
+  #turb{color:var(--cyan)}
+  #cod{color:var(--yellow)}
+  .unit{font-size:11px;color:var(--dim);margin-top:2px}
+
+  .blankbar{display:flex;align-items:center;gap:8px;margin:4px 0 12px;flex-wrap:wrap}
+  button{appearance:none;border:none;border-radius:10px;padding:11px 14px;font-size:14px;font-weight:600;
+         background:var(--accent);color:#06210d;flex:1 1 auto}
+  button.ghost{background:transparent;color:var(--dim);border:1px solid var(--line);flex:0 0 auto;font-weight:500}
+  button:active{opacity:.75}
+  .hint{font-size:11px;color:var(--dim)}
+
+  canvas{width:100%;height:44vh;min-height:230px;max-height:340px;background:var(--panel);
+         border:1px solid var(--line);border-radius:12px;display:block;margin-bottom:10px}
+
+  .channels{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+  @media(min-width:420px){.channels{grid-template-columns:repeat(4,1fr)}}
+  .ch{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 6px;text-align:center}
+  .ch .n{font-size:10px;color:var(--dim);line-height:1.3}
+  .ch .v{font-size:13px;font-weight:700;color:var(--cyan);font-variant-numeric:tabular-nums}
+  .ch .a{font-size:10px;color:var(--yellow);font-variant-numeric:tabular-nums}
+
+  details.calib{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  details.calib summary{font-size:13px;color:var(--text);cursor:pointer;outline:none}
+  details.calib label{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:var(--dim);margin-top:9px}
+  details.calib input{width:110px;background:#0d1117;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:13px}
+  footer{font-size:10px;color:var(--dim);margin-top:14px;text-align:center;word-break:break-all}
+  .warn{background:#3d1d1d;border:1px solid var(--red);color:#ffb3b3;border-radius:8px;
+        padding:8px 10px;font-size:12px;margin:0 0 10px;line-height:1.4}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>水质光谱 · TCS3448</h1>
+    <div><span id="dot" class="dot"></span><span id="status">连接中…</span></div>
+  </header>
+
+  <div class="cards">
+    <div class="card">
+      <div class="label">浊度 Turbidity</div>
+      <div id="turb" class="bigv">-</div>
+      <div class="unit">NTU · 估算值</div>
+    </div>
+    <div class="card">
+      <div class="label">COD</div>
+      <div id="cod" class="bigv">-</div>
+      <div class="unit">mg/L · 估算值</div>
+    </div>
+  </div>
+
+  <div class="blankbar">
+    <button id="btnBlank">采集空白（无水中）</button>
+    <button id="btnClear" class="ghost">清除</button>
+  </div>
+  <div id="blankState" class="hint" style="margin:-6px 0 10px">空白：未采集（先放空气/纯水，再点“采集空白”）</div>
+  <div id="warn" class="warn" style="display:none">通道饱和（2999），请调低增益 GAIN 或积分时间后再测</div>
+
+  <canvas id="chart"></canvas>
+  <div id="channels" class="channels"></div>
+
+  <details class="calib">
+    <summary>标定参数</summary>
+    <label>浊度系数 k_turb <input id="kTurb" type="number" step="1" value="1000"></label>
+    <label>COD 系数 k_cod <input id="kCod" type="number" step="1" value="120"></label>
+    <label>浊度补偿 k_comp <input id="kComp" type="number" step="0.1" value="0.5"></label>
+    <div class="hint" style="margin-top:8px;line-height:1.5">
+      TCS3448 无 254nm 紫外通道，COD 为可见光波段经验估算；建议用已知浓度的水样标定 k_cod / k_turb 后再使用。
+    </div>
+  </details>
+
+  <footer>MQTT broker.emqx.io · uniknect/866224089598048/spectrum</footer>
+</div>
+
+<script src="mqtt.min.js"></script>
+<script>
+const TOPIC = 'uniknect/866224089598048/spectrum';
+const NAMES = ['F1','F2','FZ','F3','F4','F5','FY','FXL','F6','F7','F8','NIR'];
+const WAVE  = [405,425,450,475,515,550,555,600,640,690,745,855];
+const $ = id => document.getElementById(id);
+
+let lastMsg = null;
+let blank = null;
+try { blank = JSON.parse(localStorage.getItem('spectrum_blank') || 'null'); } catch(e) { blank = null; }
+
+function loadCalib(){
+  const def = {kTurb:1000, kCod:120, kComp:0.5};
+  try {
+    const saved = JSON.parse(localStorage.getItem('spectrum_calib') || 'null') || def;
+    $('kTurb').value = saved.kTurb; $('kCod').value = saved.kCod; $('kComp').value = saved.kComp;
+  } catch(e) {
+    $('kTurb').value = def.kTurb; $('kCod').value = def.kCod; $('kComp').value = def.kComp;
+  }
+}
+function calib(){
+  return {
+    kTurb: parseFloat($('kTurb').value) || 0,
+    kCod: parseFloat($('kCod').value) || 0,
+    kComp: parseFloat($('kComp').value) || 0
+  };
+}
+function saveCalib(){
+  localStorage.setItem('spectrum_calib', JSON.stringify(calib()));
+}
+
+function setStatus(txt, ok){
+  $('status').textContent = txt;
+  $('dot').className = 'dot ' + (ok ? 'on' : (txt === '连接中…' ? '' : 'off'));
+}
+
+function updateBlankState(){
+  if(blank && blank.length){
+    $('blankState').textContent = '空白：已采集（' + (window.__blankTime || '') + '）';
+  } else {
+    $('blankState').textContent = '空白：未采集（先放空气/纯水，再点“采集空白”）';
+  }
+}
+
+function buildChannels(){
+  const box = $('channels');
+  if(box.children.length) return;
+  box.innerHTML = NAMES.map((n,i) =>
+    '<div class="ch"><div class="n">' + n + ' ' + WAVE[i] + 'nm</div>' +
+    '<div class="v" id="ch' + i + '">-</div>' +
+    '<div class="a" id="ab' + i + '">-</div></div>'
+  ).join('');
+}
+
+function absorbance(v){
+  if(!blank || blank.length !== v.length) return null;
+  return v.map((s,i) => {
+    const b = blank[i] || 1;
+    const t = Math.min(10, Math.max(0.001, s / b));
+    return -Math.log10(t);
+  });
+}
+
+function estimate(v){
+  const a = absorbance(v);
+  if(!a) return {a:null, turb:null, cod:null};
+  const k = calib();
+  const aNir = (a[10] + a[11]) / 2;
+  const turb = Math.max(0, aNir * k.kTurb);
+  const aBlue = (a[0] + a[1] + a[2]) / 3;
+  const cod = Math.max(0, aBlue * k.kCod - k.kComp * turb);
+  return {a:a, turb:turb, cod:cod};
+}
+
+function drawChart(v, a){
+  const c = $('chart'), dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  c.width = w * dpr; c.height = h * dpr;
+  const ctx = c.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,w,h);
+
+  const padL = 40, padR = 10, padT = 14, padB = 24;
+  const x0 = padL, x1 = w - padR, y0 = padT, y1 = h - padB;
+
+  let series, vmin, vmax, yLabel;
+  if(a){
+    series = a; yLabel = 'Abs';
+    vmin = Math.min(0, ...a); vmax = Math.max(0.001, ...a);
+    const span = Math.max(0.002, vmax - vmin);
+    vmin -= span * 0.15; vmax += span * 0.15;
+  } else {
+    series = v; yLabel = 'count';
+    vmin = 0; vmax = Math.max(1, ...v) * 1.1;
+  }
+
+  ctx.font = '10px -apple-system,sans-serif';
+  ctx.strokeStyle = '#30363d'; ctx.lineWidth = 1;
+  for(let k=0;k<=4;k++){
+    const yy = y1 - (y1-y0)*k/4;
+    ctx.beginPath(); ctx.moveTo(x0,yy); ctx.lineTo(x1,yy); ctx.stroke();
+    const val = vmin + (vmax-vmin)*k/4;
+    ctx.fillStyle = '#8b949e';
+    ctx.fillText(a ? val.toFixed(3) : String(Math.round(val)), 3, yy+3);
+  }
+  if(a && vmin < 0 && vmax > 0){
+    const yz = y1 - (y1-y0)*(0-vmin)/(vmax-vmin);
+    ctx.strokeStyle = '#484f58'; ctx.setLineDash([4,3]);
+    ctx.beginPath(); ctx.moveTo(x0,yz); ctx.lineTo(x1,yz); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  ctx.strokeStyle = a ? '#58a6ff' : '#3fb950';
+  ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.beginPath();
+  series.forEach((val,i) => {
+    const px = x0 + (x1-x0)*i/(series.length-1);
+    const py = y1 - (y1-y0)*(val-vmin)/(vmax-vmin);
+    i ? ctx.lineTo(px,py) : ctx.moveTo(px,py);
+  });
+  ctx.stroke();
+
+  ctx.fillStyle = '#d29922';
+  series.forEach((val,i) => {
+    const px = x0 + (x1-x0)*i/(series.length-1);
+    const py = y1 - (y1-y0)*(val-vmin)/(vmax-vmin);
+    ctx.beginPath(); ctx.arc(px,py,2.4,0,7); ctx.fill();
+  });
+
+  ctx.fillStyle = '#8b949e'; ctx.textAlign = 'center';
+  WAVE.forEach((wl,i) => {
+    if(i%3===0){
+      const px = x0 + (x1-x0)*i/(series.length-1);
+      ctx.fillText(String(wl), px, h-7);
+    }
+  });
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#8b949e';
+  ctx.fillText(yLabel, 3, 10);
+}
+
+function render(){
+  if(!lastMsg || !Array.isArray(lastMsg.v)) return;
+  const v = lastMsg.v;
+  buildChannels();
+  const est = estimate(v);
+
+  if(est.turb === null){
+    $('turb').textContent = '-';
+    $('cod').textContent = '-';
+  } else {
+    $('turb').textContent = est.turb.toFixed(1);
+    $('cod').textContent = est.cod.toFixed(1);
+  }
+
+  v.forEach((x,i) => {
+    const e = $('ch'+i); if(e) e.textContent = x;
+    const ea = $('ab'+i); if(ea) ea.textContent = est.a ? est.a[i].toFixed(3) : '';
+  });
+
+  $('warn').style.display = v.some(x => x >= 2990) ? 'block' : 'none';
+
+  drawChart(v, est.a);
+}
+
+function onMsg(payload){
+  let obj;
+  try { obj = JSON.parse(payload); } catch(e) { return; }
+  if(!obj || !Array.isArray(obj.v)) return;
+  lastMsg = obj;
+  window.__lastMsg = obj;
+  render();
+}
+
+function captureBlank(){
+  if(!lastMsg || !Array.isArray(lastMsg.v)) return;
+  blank = lastMsg.v.slice();
+  window.__blankTime = new Date().toLocaleTimeString();
+  localStorage.setItem('spectrum_blank', JSON.stringify(blank));
+  updateBlankState();
+  render();
+}
+function clearBlank(){
+  blank = null;
+  window.__blankTime = '';
+  localStorage.removeItem('spectrum_blank');
+  updateBlankState();
+  render();
+}
+
+$('btnBlank').addEventListener('click', captureBlank);
+$('btnClear').addEventListener('click', clearBlank);
+['kTurb','kCod','kComp'].forEach(id => $(id).addEventListener('input', () => { saveCalib(); render(); }));
+
+loadCalib();
+updateBlankState();
+buildChannels();
+
+function connect(){
+  const urls = ['wss://broker.emqx.io:8084/mqtt', 'ws://broker.emqx.io:8083/mqtt'];
+  let idx = 0;
+  function tryUrl(){
+    setStatus('连接中…');
+    const client = mqtt.connect(urls[idx], {
+      clientId: 'web-' + Math.random().toString(16).slice(2,10),
+      connectTimeout: 6000,
+      reconnectPeriod: 3000,
+      clean: true
+    });
+    client.on('connect', () => {
+      setStatus('已连接', true);
+      client.subscribe(TOPIC, {qos:0});
+    });
+    client.on('message', (t,p) => onMsg(p.toString()));
+    client.on('error', () => setStatus('连接失败，重试中…'));
+    client.on('close', () => setStatus('已断开，重连中…'));
+    setTimeout(() => {
+      if(!client.connected && idx + 1 < urls.length){
+        try { client.end(true); } catch(e){}
+        idx++; tryUrl();
+      }
+    }, 7000);
+  }
+  tryUrl();
+}
+
+connect();
+window.addEventListener('resize', () => { if(lastMsg) render(); });
+</script>
+</body>
+</html>
